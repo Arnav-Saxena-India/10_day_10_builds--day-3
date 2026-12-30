@@ -56,11 +56,10 @@ function callTool(msg: Message): object {
     });
   }
   return ok(msg.id,{
-    content:[{type:"text",text:`Hello,${person}!`}],
+    content:[{type:"text",text:`Hello, ${person}!`}],
   });
 }
 
-// TODO 4: decide the reply, in this order:
 //   no id                                         -> undefined
 //   _meta lacks protocolVersion/clientCapabilities -> fail -32602
 //   version is not VERSION                         -> fail -32022, data: { supported, requested }
@@ -72,9 +71,38 @@ function handle(msg: Message): object | undefined {
   if(msg.id===undefined) return undefined;
   const meta= msg.params?._meta;
   const version = meta?.[`${META}/protocolVersion`];
-  
-}
+  if(!version || !meta[`${META}/clientCapabilities`]){
+    return fail(msg.id,-32602,"Missing_meta");
+  }
+  if(version!==VERSION){
+    return fail(msg.id,-32022,"Unsupported protocol version",{
+      supported: [VERSION],
+      requested: version,
+    });
+  }
+    const cache = { ttlMs: 0, cacheScope: "private" };
 
-// TODO 5: for each line on stdin (`for await (const line of createInterface({ input: process.stdin }))`):
+  switch (msg.method) {
+    case "server/discover": // "who are you?"
+      return ok(msg.id, { supportedVersions: [VERSION], capabilities: { tools: {} }, ...cache });
+    case "tools/list": // "what can you do?"
+      return ok(msg.id, { tools, ...cache });
+    case "tools/call": // "do this"
+      return callTool(msg);
+    default: // no such method, like a 404
+      return fail(msg.id, -32601, "Method not found");
+  }
+}
 //   JSON.parse it (if that throws: fail(undefined, -32700, "Parse error") and keep going),
 //   handle() it, and if there is a reply, write it as one line with console.log(JSON.stringify(...)).
+for await (const line of createInterface({ input: process.stdin })) {
+  let msg: Message;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    console.log(JSON.stringify(fail(undefined, -32700, "Parse error")));
+    continue;
+  }
+  const reply = handle(msg);
+  if (reply) console.log(JSON.stringify(reply));
+}
